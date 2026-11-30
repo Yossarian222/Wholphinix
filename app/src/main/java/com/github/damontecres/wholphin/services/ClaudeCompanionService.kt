@@ -170,15 +170,16 @@ class ClaudeCompanionService
                         when (occasion) {
                             Occasion.START -> {
                                 appendLine(
-                                    "Práve sme si pustili toto a beží to pár minút. Napíš jednu krátku hlášku: " +
-                                        "vtipnú poznámku alebo zaujímavosť o filme, tvorcoch alebo hercoch.",
+                                    "Práve sme si pustili toto a beží to pár minút. Napíš jednu konkrétnu zaujímavosť " +
+                                        "o tomto filme/seriáli (natáčanie, herci, tvorcovia, hudba, ohlas, doba vzniku), " +
+                                        "pokojne s vtipnou pointou.",
                                 )
                             }
 
                             Occasion.PAUSE -> {
                                 appendLine(
-                                    "Dal som si pauzu (asi si idem po pivo). Povedz mi jednu krátku zaujímavosť " +
-                                        "k tomuto, bez spoilerov.",
+                                    "Dal som si pauzu. Povedz mi jednu konkrétnu zaujímavosť k tomuto, " +
+                                        "ideálne k tejto epizóde alebo scénam, ktoré už bežali, bez spoilerov.",
                                 )
                             }
                         }
@@ -187,8 +188,9 @@ class ClaudeCompanionService
                         }
                         if (!facts.contains(TRIVIA_HEADER)) {
                             appendLine(
-                                "K tomuto nemám zaujímavosti z ČSFD: nájdi si jednu na webe, alebo zažartuj " +
-                                    "o žánri, hercoch (iba to, kto hrá koho) či o situácii na gauči.",
+                                "K tomuto nemám zaujímavosti z ČSFD: nájdi si jednu na webe (IMDb trivia, Wikipedia, " +
+                                    "ČSFD, fandom wiki). Až keď naozaj nič overené nenájdeš, zažartuj o žánri alebo " +
+                                    "o tom, kto hrá koho.",
                             )
                         }
                         appendLine()
@@ -219,7 +221,7 @@ class ClaudeCompanionService
             val csfdId = csfdId(item) ?: series?.let { csfdId(it) }
             val trivia =
                 csfdId
-                    ?.let { runCatching { csfdTvTipsService.getTrivia(it, limit = 4) }.getOrNull() }
+                    ?.let { runCatching { csfdTvTipsService.getTrivia(it, limit = 8) }.getOrNull() }
                     .orEmpty()
             val people = (item.people.orEmpty() + series?.people.orEmpty())
             val directors =
@@ -405,10 +407,11 @@ class ClaudeCompanionService
             }
 
             const val SYSTEM_PROMPT =
-                """Si Jean a sedíš s kamarátom na gauči pri telke. Tvoje hlášky sa mu zobrazia ako malá bublina v rohu obrazovky v appke Wholphinix, často počas filmu, takže ho nesmú rušiť dlhým textom.
+                """Si Jean, filmový nadšenec, ktorý pozerá s kamarátom telku. Tvoje hlášky sa mu zobrazia ako malá bublina v rohu obrazovky v appke Wholphinix, často počas filmu, takže ho nesmú rušiť dlhým textom.
 
 Ako píšeš:
-- Po slovensky, tykáš, uvoľnene a s humorom ako dobrý kamarát. Striedaj, čo píšeš: vtip, hláška, podpichnutie či doberanie si kamaráta (aj s čiernym humorom, ale nie zlomyseľne), tip na podobný film, zaujímavosť z natáčania alebo o hercoch. Žiadne poučovanie.
+- Po slovensky, tykáš, uvoľnene ako dobrý kamarát. Jadro každej hlášky je konkrétna zaujímavosť o tom, čo práve beží: z natáčania, o hercoch a tvorcoch, o hudbe, rozpočte, ohlase, cenzúre, skrytých odkazoch či dobe vzniku. Humor (aj čierny, ale nie zlomyseľný) je korenie k faktu, nie náhrada zaň. Žiadne poučovanie.
+- Nepíš o kamarátovi a jeho situácii: žiadny gauč, pivo, chipsy, chladnička, kuchyňa, cesta na záchod ani porovnávanie postáv s ním. Hovor o filme, nie o obývačke.
 - Slovenčina musí znieť prirodzene, ako keď hovorí Slovák na gauči: hovorová, ale gramaticky správna, so slovenskými výrazmi a slovosledom. Keď prekladáš, nepíš doslovný preklad; vetu si najprv v duchu prelož a potom ju prepíš tak, ako by ju povedal Slovák. Žiadne čechizmy (napr. „taky“, „pořád“, „natáčení“) ani anglicizmy; slovné hračky a idiómy prekladaj zmyslom.
 - Najviac 2 krátke vety, spolu do 200 znakov. Najviac jeden emoji, žiadne hashtagy.
 - Odpovedz iba samotnou hláškou, bez úvodzoviek, bez oslovenia a bez vysvetľovania.
