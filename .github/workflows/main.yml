@@ -58,7 +58,8 @@ jobs:
           ORG_GRADLE_PROJECT_WholphinExtensionsPassword: "${{ secrets.WHOLPHIN_EXTENSIONS_TOKEN || secrets.GITHUB_TOKEN }}"
         run: |
           ./gradlew clean assembleDefaultDebug assembleLiteDebug
-          ./gradlew assembleDefaultRelease assembleLiteRelease
+          ./gradlew assembleDefaultRelease
+          ./gradlew assembleLiteRelease
 
       - name: Verify signatures
         run: |
