@@ -161,6 +161,9 @@ configure<ApplicationExtension> {
         val featureLeanback = "leanback"
         val featureUpdate = "UPDATING_ENABLED"
         val featureDiscover = "DISCOVER_ENABLED"
+        // false = "lite" build for a tablet / PC: no Audiobookshelf, TIDAL, DLNA renderer, device status
+        // and no remote control from jellyfin-mcp, so it never stands in for the TV (Auriga)
+        val featureTvHub = "TV_HUB"
 
         fun ProductFlavor.setFeatureFlag(
             name: String,
@@ -169,6 +172,7 @@ configure<ApplicationExtension> {
             this.buildConfigField("boolean", name, "Boolean.parseBoolean(\"${enabled}\")")
         }
         create("default") {
+            setFeatureFlag(featureTvHub, true)
             dimension = "version"
             isDefault = true
             manifestPlaceholders += mapOf(featureLeanback to false)
@@ -176,12 +180,23 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureDiscover, true)
         }
         create("appstore") {
+            setFeatureFlag(featureTvHub, true)
             dimension = "version"
             manifestPlaceholders += mapOf(featureLeanback to true)
             setFeatureFlag(featureUpdate, false)
             setFeatureFlag(featureDiscover, true)
         }
+        create("lite") {
+            dimension = "version"
+            // Own id, installs next to the TV build; updates come from the Wholphin-lite-* APKs
+            applicationIdSuffix = ".lite"
+            manifestPlaceholders += mapOf(featureLeanback to false)
+            setFeatureFlag(featureUpdate, true)
+            setFeatureFlag(featureDiscover, true)
+            setFeatureFlag(featureTvHub, false)
+        }
         create("firetv") {
+            setFeatureFlag(featureTvHub, true)
             dimension = "version"
             manifestPlaceholders += mapOf(featureLeanback to true)
             setFeatureFlag(featureUpdate, false)

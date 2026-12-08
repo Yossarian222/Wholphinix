@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services.dlna
 
+import com.github.damontecres.wholphin.BuildConfig
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -139,7 +140,8 @@ class DlnaRendererService
 
         @Synchronized
         private fun startNetwork() {
-            if (httpServer != null) return
+            // Only the TV is a renderer, the lite build (tablet / PC) never announces itself
+            if (httpServer != null || !BuildConfig.TV_HUB) return
             try {
                 lanAddress = SsdpServer.lanAddress()?.hostAddress
                 val server = DlnaHttpServer(::handleHttp)

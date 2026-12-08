@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import android.content.Context
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -205,8 +206,11 @@ class NavDrawerService
                     // Discover is no longer reachable from the nav drawer, search is in the top right corner instead
                     // Always shown: the connection is configured on the Audiobookshelf page itself,
                     // which would be unreachable if the item only appeared once configured
-                    add(NavDrawerItem.Audiobookshelf)
-                    add(NavDrawerItem.Tidal)
+                    // Not in the lite build (tablet / PC)
+                    if (BuildConfig.TV_HUB) {
+                        add(NavDrawerItem.Audiobookshelf)
+                        add(NavDrawerItem.Tidal)
+                    }
                 }
             val allLibraries = getAllUserLibraries(user.id, userDto.tvAccess)
             val libraries =

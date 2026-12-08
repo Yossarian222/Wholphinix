@@ -1266,11 +1266,11 @@ val basicPreferences =
         PreferenceGroup(
             title = R.string.playback,
             preferences =
-                listOf(
+                listOfNotNull(
                     AppPreference.SkipForward,
                     AppPreference.SkipBack,
                     AppPreference.SkipBackOnResume,
-                    AppPreference.DlnaRendererPref,
+                    AppPreference.DlnaRendererPref.takeIf { BuildConfig.TV_HUB },
                 ),
         ),
         PreferenceGroup(

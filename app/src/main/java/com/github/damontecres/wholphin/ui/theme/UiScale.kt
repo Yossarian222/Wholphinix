@@ -1,11 +1,13 @@
 package com.github.damontecres.wholphin.ui.theme
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.preferences.toNavScalePercent
 import com.github.damontecres.wholphin.preferences.toUiScalePercent
 
@@ -30,7 +32,36 @@ fun ProvideUiScale(
     navScalePercent: Int,
     content: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
+    if (BuildConfig.TV_HUB) {
+        ScaledContent(LocalDensity.current, fontScalePercent, navScalePercent, content)
+    } else {
+        // Lite build (tablet / PC window): lay the UI out on the TV's 960 dp wide canvas (1080p TV), so it
+        // looks the same as on Auriga at any screen or window size
+        BoxWithConstraints {
+            val base = LocalDensity.current
+            val tvDensity =
+                remember(constraints.maxWidth, base) {
+                    if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
+                        Density(density = constraints.maxWidth / TV_CANVAS_WIDTH_DP, fontScale = base.fontScale)
+                    } else {
+                        base
+                    }
+                }
+            ScaledContent(tvDensity, fontScalePercent, navScalePercent, content)
+        }
+    }
+}
+
+/** Width of a 1080p Android TV screen in dp (1920 px at 2.0 density) */
+private const val TV_CANVAS_WIDTH_DP = 960f
+
+@Composable
+private fun ScaledContent(
+    density: Density,
+    fontScalePercent: Int,
+    navScalePercent: Int,
+    content: @Composable () -> Unit,
+) {
     val fontScale = fontScalePercent.toUiScalePercent() / 100f
     val navScale = navScalePercent.toNavScalePercent() / 100f
     val scaledDensity =

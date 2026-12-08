@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
@@ -74,7 +75,8 @@ class DeviceStatusService
         /** Starts measuring (once per process) */
         @Synchronized
         fun start() {
-            if (job?.isActive == true) return
+            // The status is the TV's (Auriga), the lite build must not overwrite it
+            if (job?.isActive == true || !BuildConfig.TV_HUB) return
             job =
                 scope.launch {
                     while (true) {
@@ -93,6 +95,7 @@ class DeviceStatusService
 
         /** jellyfin-mcp asked for a fresh status (`device_status`) */
         fun reportNow() {
+            if (!BuildConfig.TV_HUB) return
             scope.launch {
                 try {
                     upload(measure())

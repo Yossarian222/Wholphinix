@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import android.content.Context
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -85,7 +86,8 @@ class ServerEventListener
                                 GeneralCommandType.SET_AUDIO_STREAM_INDEX,
                                 GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
                             ),
-                        supportsMediaControl = true,
+                        // Lite build: not remote controllable, so jellyfin-mcp always picks the TV
+                        supportsMediaControl = BuildConfig.TV_HUB,
                     )
                     subscribeToWebSocket()
                 }

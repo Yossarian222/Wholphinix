@@ -57,8 +57,8 @@ class UpdateChecker
         @param:StandardOkHttpClient private val okHttpClient: OkHttpClient,
     ) {
         companion object {
-            const val ASSET_NAME = "Wholphin"
-            const val APK_NAME = "$ASSET_NAME.apk"
+            val ASSET_NAME = if (BuildConfig.TV_HUB) "Wholphin" else "Wholphin-lite"
+            val APK_NAME = "$ASSET_NAME.apk"
 
             private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 

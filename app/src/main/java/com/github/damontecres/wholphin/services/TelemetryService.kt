@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.ServerRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +30,8 @@ class TelemetryService
          * Store [values] (key → JSON string) for the current user. Errors are only logged.
          */
         suspend fun put(values: Map<String, String>) {
+            // Shared with jellyfin-mcp as the TV's state, the lite build only reads it
+            if (!BuildConfig.TV_HUB) return
             val userId = serverRepository.currentUser?.id ?: return
             if (api.accessToken == null) return
             try {

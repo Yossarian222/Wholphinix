@@ -53,9 +53,12 @@ jobs:
           SIGNING_KEY: "${{ secrets.SIGNING_KEY }}"
           TIDAL_CLIENT_ID: "${{ secrets.TIDAL_CLIENT_ID }}"
           TIDAL_CLIENT_SECRET: "${{ secrets.TIDAL_CLIENT_SECRET }}"
+          # ffmpeg decoder (DD+/EAC3), as in release.yml
+          ORG_GRADLE_PROJECT_WholphinExtensionsUsername: "${{ github.actor }}"
+          ORG_GRADLE_PROJECT_WholphinExtensionsPassword: "${{ secrets.WHOLPHIN_EXTENSIONS_TOKEN || secrets.GITHUB_TOKEN }}"
         run: |
-          ./gradlew clean assembleDefaultDebug
-          ./gradlew assembleDefaultRelease
+          ./gradlew clean assembleDefaultDebug assembleLiteDebug
+          ./gradlew assembleDefaultRelease assembleLiteRelease
 
       - name: Verify signatures
         run: |
