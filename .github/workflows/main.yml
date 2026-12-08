@@ -57,9 +57,10 @@ jobs:
           ORG_GRADLE_PROJECT_WholphinExtensionsUsername: "${{ github.actor }}"
           ORG_GRADLE_PROJECT_WholphinExtensionsPassword: "${{ secrets.WHOLPHIN_EXTENSIONS_TOKEN || secrets.GITHUB_TOKEN }}"
         run: |
-          ./gradlew clean assembleDefaultDebug assembleLiteDebug
-          ./gradlew assembleDefaultRelease
-          ./gradlew assembleLiteRelease
+          # Každý beh vo vlastnom procese (--no-daemon): R8 dvoch variantov v jednom daemone runneru nestačí RAM
+          ./gradlew clean assembleDefaultDebug --no-daemon
+          ./gradlew assembleDefaultRelease --no-daemon
+          ./gradlew assembleLiteRelease --no-daemon
 
       - name: Verify signatures
         run: |
