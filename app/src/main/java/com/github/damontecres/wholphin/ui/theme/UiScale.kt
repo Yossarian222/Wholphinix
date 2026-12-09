@@ -1,7 +1,9 @@
 package com.github.damontecres.wholphin.ui.theme
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -9,6 +11,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.preferences.toNavScalePercent
+import com.github.damontecres.wholphin.ui.touch.touchToClick
 import com.github.damontecres.wholphin.preferences.toUiScalePercent
 
 /**
@@ -37,7 +40,7 @@ fun ProvideUiScale(
     } else {
         // Lite build (tablet / PC window): lay the UI out on the TV's 960 dp wide canvas (1080p TV), so it
         // looks the same as on Auriga at any screen or window size
-        BoxWithConstraints {
+        BoxWithConstraints(Modifier.fillMaxSize().touchToClick()) {
             val base = LocalDensity.current
             val tvDensity =
                 remember(constraints.maxWidth, base) {
