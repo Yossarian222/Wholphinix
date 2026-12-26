@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.playback
 import android.content.Context
 import android.media.MediaCodecList
 import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.ui.unit.Density
@@ -67,6 +68,7 @@ import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
+import com.github.damontecres.wholphin.services.isReleased
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.gt
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -219,6 +221,10 @@ class PlaybackViewModel
         private var startRequestedAtMs: Long? = null
         private val jobs = mutableListOf<Job>()
         private var subscribeJob: Job? = null
+        private var seekStallJob: Job? = null
+
+        /** Recovery attempts since playback last ran normally */
+        private var seekStallRecoveries = 0
 
         private val isPlaylist = destination is Destination.PlaybackList
 
@@ -257,7 +263,9 @@ class PlaybackViewModel
         }
 
         private fun disconnectPlayer() {
+            seekStallJob?.cancel()
             if (this@PlaybackViewModel::player.isInitialized) {
+                currentPlayer.value?.seekPlayer?.cancelPendingSeek()
                 player.removeListener(this@PlaybackViewModel)
                 (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackViewModel)
 
@@ -299,21 +307,25 @@ class PlaybackViewModel
             Timber.d("Selected backend: %s", playerBackend)
             if (currentPlayer.value?.backend != playerBackend) {
                 Timber.i("Switching player backend to %s", playerBackend)
-                withContext(WholphinDispatchers.Main) {
-                    disconnectPlayer()
-                }
-
-                val playerCreation =
-                    playerFactory.createVideoPlayer(
-                        playerBackend,
-                        preferences.appPreferences,
-                    )
-                this.player = playerCreation.player
-                currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
-                }
-                configurePlayer()
+                replacePlayer(playerBackend)
             }
+        }
+
+        private suspend fun replacePlayer(playerBackend: PlayerBackend) {
+            withContext(WholphinDispatchers.Main) {
+                disconnectPlayer()
+            }
+
+            val playerCreation =
+                playerFactory.createVideoPlayer(
+                    playerBackend,
+                    preferences.appPreferences,
+                )
+            this.player = playerCreation.player
+            currentPlayer.update {
+                PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
+            }
+            configurePlayer()
         }
 
         private fun configurePlayer() {
@@ -1789,6 +1801,123 @@ class PlaybackViewModel
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) watchForSeekStall()
+        }
+
+        /** Checks that the video really runs again after a seek, and gets it going if it does not (#79) */
+        private fun watchForSeekStall() {
+            val exoPlayer = player as? ExoPlayer ?: return
+            seekStallJob?.cancel()
+            seekStallJob =
+                viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
+                    val directPlay = state.value.currentPlayback?.playMethod == PlayMethod.DIRECT_PLAY
+                    val detector =
+                        SeekStallDetector(
+                            if (directPlay) SeekStallDetector.DIRECT_PLAY_TIMEOUT_MS else SeekStallDetector.TRANSCODE_TIMEOUT_MS,
+                        )
+                    while (!exoPlayer.isReleased &&
+                        (exoPlayer.playbackState == Player.STATE_BUFFERING || exoPlayer.playbackState == Player.STATE_READY)
+                    ) {
+                        val sample =
+                            SeekStallDetector.Sample(
+                                ready = exoPlayer.playbackState == Player.STATE_READY,
+                                shouldPlay =
+                                    exoPlayer.playWhenReady &&
+                                        exoPlayer.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                                positionMs = exoPlayer.currentPosition,
+                                bufferedMs = exoPlayer.bufferedPosition,
+                                renderedFrames =
+                                    exoPlayer.videoDecoderCounters?.let {
+                                        // Written on the playback thread
+                                        it.ensureUpdated()
+                                        it.renderedOutputBufferCount
+                                    },
+                            )
+                        when (detector.update(sample, SystemClock.elapsedRealtime())) {
+                            SeekStallDetector.Result.WAITING -> {
+                                delay(500)
+                            }
+
+                            SeekStallDetector.Result.HEALTHY -> {
+                                seekStallRecoveries = 0
+                                return@launch
+                            }
+
+                            SeekStallDetector.Result.STALLED -> {
+                                recoverFromSeekStall(exoPlayer, sample)
+                                return@launch
+                            }
+                        }
+                    }
+                }
+        }
+
+        /** First restarts the player in place (new decoders and connection), if that does not help makes a new one */
+        private fun recoverFromSeekStall(
+            exoPlayer: ExoPlayer,
+            sample: SeekStallDetector.Sample,
+        ) {
+            seekStallRecoveries++
+            val action =
+                when (seekStallRecoveries) {
+                    1 -> "restarting"
+                    2 -> "new player"
+                    else -> "giving up"
+                }
+            PlaybackEvents.add(
+                "stuck after seek at ${sample.positionMs / 1000}s (ready=${sample.ready}, " +
+                    "buffered=${sample.bufferedMs / 1000}s, frames=${sample.renderedFrames}) → $action",
+            )
+            when (seekStallRecoveries) {
+                1 -> {
+                    exoPlayer.stop()
+                    exoPlayer.seekTo(sample.positionMs)
+                    exoPlayer.prepare()
+                    watchForSeekStall()
+                }
+
+                2 -> {
+                    viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
+                        rebuildPlayer(sample.positionMs)
+                    }
+                }
+            }
+        }
+
+        private suspend fun rebuildPlayer(positionMs: Long) {
+            val playback = state.value.currentPlayback ?: return
+            val backend = currentPlayer.value?.backend ?: return
+            if (released) return
+            replacePlayer(backend)
+            activityListener = null
+            trackChangeListener = null
+            // Otherwise changeStreams would only switch tracks in the player, which has nothing loaded yet
+            _state.update { it.copy(currentPlayback = null) }
+            changeStreams(
+                item = playback.item,
+                sourceId = playback.mediaSourceInfo.id,
+                audioIndex = playback.audioIndex,
+                subtitleIndex = playback.subtitleIndex,
+                positionMs = positionMs,
+                enableDirectPlay = playback.playMethod == PlayMethod.DIRECT_PLAY,
+                enableDirectStream = playback.playMethod != PlayMethod.TRANSCODE,
+                deferExtractedSubtitle = true,
+            )
+            if (released) {
+                // Left the page meanwhile
+                disconnectPlayer()
+                return
+            }
+            player.prepare()
+            player.play()
+            watchForSeekStall()
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
             updateCurrentPlayback {
                 it?.copy(
@@ -2054,13 +2183,13 @@ class PlaybackViewModel
                     }
 
                     PlaystateCommand.REWIND -> {
-                        player.seekBack(
+                        (currentPlayer.value?.seekPlayer ?: player).seekBack(
                             preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                         )
                     }
 
                     PlaystateCommand.FAST_FORWARD -> {
-                        player.seekForward(
+                        (currentPlayer.value?.seekPlayer ?: player).seekForward(
                             preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
                         )
                     }

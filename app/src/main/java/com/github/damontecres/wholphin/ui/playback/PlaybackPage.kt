@@ -161,6 +161,7 @@ fun PlaybackPageContent(
     val state by viewModel.state.collectAsState()
     val subtitleSearchState by viewModel.subtitleSearchState.collectAsState()
     val player = playerInstance.player
+    val seekPlayer = playerInstance.seekPlayer
     val playerBackend = playerInstance.backend
 
     val prefs = preferences.appPreferences.playbackPreferences
@@ -183,7 +184,7 @@ fun PlaybackPageContent(
         )
     }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
-    LaunchedEffect(playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
+    LaunchedEffect(player, playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
 
     LaunchedEffect(state.currentPlayback?.subtitleDelay) {
         (player as? MpvPlayer)?.subtitleDelay =
@@ -207,7 +208,7 @@ fun PlaybackPageContent(
         Modifier.resizeWithContentScale(contentScale, presentationState.videoSizeDp)
     val focusRequester = remember { FocusRequester() }
     val playPauseState = rememberPlayPauseButtonState(player)
-    val seekBarState = rememberSeekBarState(player, scope)
+    val seekBarState = rememberSeekBarState(seekPlayer, scope)
 
     LaunchedEffect(Unit) {
         focusRequester.tryRequestFocus()
@@ -225,11 +226,11 @@ fun PlaybackPageContent(
             skipIndicatorDuration = 0
         }
         skipIndicatorDuration += delta
-        skipPosition = player.currentPosition
+        skipPosition = seekPlayer.currentPosition
     }
     val onDpadSeek: (Long) -> Unit = { deltaMs ->
         if (skipIndicatorDuration == 0L) {
-            skipPosition = player.currentPosition
+            skipPosition = seekPlayer.currentPosition
         }
         if ((skipIndicatorDuration > 0 && deltaMs < 0) ||
             (skipIndicatorDuration < 0 && deltaMs > 0)
@@ -245,9 +246,9 @@ fun PlaybackPageContent(
         seekBarState.onValueChange(skipPosition)
     }
     val keyHandler =
-        remember(preferences) {
+        remember(preferences, seekPlayer) {
             PlaybackKeyHandler(
-                player = player,
+                player = seekPlayer,
                 controlsEnabled = state.nextUp == null,
                 skipWithLeftRight = true,
                 seekForward = preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
@@ -260,7 +261,7 @@ fun PlaybackPageContent(
                 onInteraction = viewModel::reportInteraction,
                 oneClickPause = preferences.appPreferences.playbackPreferences.oneClickPause,
                 onStop = {
-                    player.stop()
+                    seekPlayer.stop()
                     viewModel.navigationManager.goBack()
                 },
                 onPlaybackDialogTypeClick = { playbackDialog = it },
@@ -317,7 +318,7 @@ fun PlaybackPageContent(
                 if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
                     viewModel.playPrevious()
                 } else {
-                    player.seekToPrevious()
+                    seekPlayer.seekToPrevious()
                 }
             }
         }
@@ -471,7 +472,7 @@ fun PlaybackPageContent(
                         .fillMaxSize()
                         .background(Color.Transparent),
                 item = state.currentPlayback?.item,
-                player = player,
+                player = seekPlayer,
                 controllerViewState = controllerViewState,
                 showPlay = playPauseState.showPlay,
                 previousEnabled = true,
