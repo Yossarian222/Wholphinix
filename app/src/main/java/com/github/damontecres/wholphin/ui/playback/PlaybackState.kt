@@ -41,7 +41,10 @@ data class PlayerInstance(
     val player: Player,
     val backend: PlayerBackend,
     val assHandler: AssHandler?,
-)
+) {
+    /** For the controls: quick repeated skips are merged into a few seeks (#79) */
+    val seekPlayer = CoalescingSeekPlayer(player)
+}
 
 data class MediaSegmentState(
     val segment: MediaSegmentDto,

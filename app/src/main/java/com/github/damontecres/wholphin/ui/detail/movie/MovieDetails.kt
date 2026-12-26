@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.ui.detail.movie
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -71,6 +75,8 @@ import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.CardTextRoom
+import com.github.damontecres.wholphin.ui.util.KeepInViewBringIntoViewSpec
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.DiscoverRequestType
@@ -328,6 +334,7 @@ private const val EXTRAS_ROW = CHAPTER_ROW + 1
 private const val SIMILAR_ROW = EXTRAS_ROW + 1
 private const val DISCOVER_ROW = SIMILAR_ROW + 1
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MovieDetailsContent(
     preferences: UserPreferences,
@@ -380,189 +387,210 @@ fun MovieDetailsContent(
     RequestOrRestoreFocus(focusRequesters.getOrNull(position))
 
     Box(modifier = modifier) {
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            // Room under the last row (e.g. cast) so the focused card and the text under it are not cut off
-            contentPadding = PaddingValues(bottom = 64.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(key = HEADER_ROW) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .bringIntoViewRequester(bringIntoViewRequester),
-                ) {
-                    MovieDetailsHeader(
-                        preferences = preferences,
-                        movie = movie,
-                        chosenStreams = state.chosenStreams,
-                        bringIntoViewRequester = bringIntoViewRequester,
-                        overviewOnClick = overviewOnClick,
-                        focus = headerFocus,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                // Compact, so the cast photos below fit on screen whole
-                                .padding(top = HeaderUtils.topPadding * 2 / 3, bottom = 4.dp),
-                    )
-                    ExpandablePlayButtons(
-                        title = movie.title ?: "",
-                        resumePosition = resumePosition,
-                        watched = dto.userData?.played ?: false,
-                        favorite = dto.userData?.isFavorite ?: false,
-                        playOnClick = {
-                            position = HEADER_ROW
-                            playOnClick.invoke(it)
-                        },
-                        moreOnClick = moreOnClick,
-                        watchOnClick = watchOnClick,
-                        favoriteOnClick = favoriteOnClick,
-                        buttonOnFocusChanged = {
-                            if (it.isFocused) {
-                                position = HEADER_ROW
-                                scope.launch(ExceptionHandler()) {
-                                    bringIntoViewRequester.bringIntoView()
-                                }
-                            }
-                        },
-                        trailers = state.trailers,
-                        trailerOnClick = {
-                            position = TRAILER_ROW
-                            trailerOnClick.invoke(it)
-                        },
-                        canDelete = canDelete,
-                        onConfirmDelete = onConfirmDelete,
-                        chooseVersionParams =
-                            remember(state.chosenStreams, movie, onChooseVersion) {
-                                ChooseVersionParams(
-                                    chosenStreams = state.chosenStreams,
-                                    mediaSources = movie.data.mediaSources.orEmpty(),
-                                    onChooseVersion = onChooseVersion,
-                                )
-                            },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 4.dp)
-                                .focusRequester(focusRequesters[HEADER_ROW])
-                                .then(headerFocus.chainGroup(focusRequesters[HEADER_ROW])),
-                    )
-                }
+        // The focused element and the header/row around it both ask to be scrolled to, see the spec (#71)
+        val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+        val density = LocalDensity.current
+        val bringIntoViewSpec =
+            remember(density) {
+                with(density) { KeepInViewBringIntoViewSpec(spaceAbovePx = 48.dp.toPx(), spaceBelowPx = CardTextRoom.toPx()) }
             }
-            state.people.letNotEmpty { people ->
-                // Keys keep the scroll position when rows arrive later and are inserted above (#71)
-                item(key = PEOPLE_ROW) {
-                    PersonRow(
-                        people = people,
-                        onClick = {
-                            position = PEOPLE_ROW
-                            onClickPerson.invoke(it)
-                        },
-                        onLongClick = { index, person ->
-                            position = PEOPLE_ROW
-                            onLongClickPerson.invoke(index, person)
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesters[PEOPLE_ROW])
-                                .ifElse(firstRow == PEOPLE_ROW, upToButtons),
-                    )
-                }
-            }
-            state.chapters.letNotEmpty { chapters ->
-                item(key = CHAPTER_ROW) {
-                    ChapterRow(
-                        chapters = chapters,
-                        onClick = {
-                            position = CHAPTER_ROW
-                            playOnClick.invoke(it.position)
-                        },
-                        onLongClick = {},
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesters[CHAPTER_ROW])
-                                .ifElse(firstRow == CHAPTER_ROW, upToButtons),
-                    )
-                }
-            }
-            state.extras.letNotEmpty { extras ->
-                item(key = EXTRAS_ROW) {
-                    ExtrasRow(
-                        extras = extras,
-                        onClickItem = { index, item ->
-                            position = EXTRAS_ROW
-                            onClickExtra.invoke(index, item)
-                        },
-                        onLongClickItem = { _, _ -> },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesters[EXTRAS_ROW])
-                                .ifElse(firstRow == EXTRAS_ROW, upToButtons),
-                    )
-                }
-            }
-            state.similar.letNotEmpty { similar ->
-                item(key = SIMILAR_ROW) {
-                    val imageHeight =
-                        remember(movie.type) {
-                            if (movie.type == BaseItemKind.MOVIE) {
-                                Cards.height2x3
-                            } else {
-                                Cards.heightEpisode
-                            }
-                        }
-                    ItemRow(
-                        title = stringResource(R.string.more_like_this),
-                        items = similar,
-                        onClickItem = { index, item ->
-                            position = SIMILAR_ROW
-                            onClickItem.invoke(index, item)
-                        },
-                        onLongClickItem = { index, similar ->
-                            position = SIMILAR_ROW
-                            onLongClickSimilar.invoke(index, similar)
-                        },
-                        cardContent = { index, item, mod, onClick, onLongClick ->
-                            SeasonCard(
-                                item = item,
-                                onClick = onClick,
-                                onLongClick = onLongClick,
-                                modifier = mod,
-                                showImageOverlay = true,
-                                imageHeight = imageHeight,
-                                imageWidth = Dp.Unspecified,
+        CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Room under the last row (e.g. cast) so the focused card and the text under it are not cut off
+                contentPadding = PaddingValues(bottom = 64.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = HEADER_ROW) {
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(bringIntoViewRequester),
+                        ) {
+                            MovieDetailsHeader(
+                                preferences = preferences,
+                                movie = movie,
+                                chosenStreams = state.chosenStreams,
+                                bringIntoViewRequester = bringIntoViewRequester,
+                                overviewOnClick = overviewOnClick,
+                                focus = headerFocus,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        // Compact, so the cast photos below fit on screen whole
+                                        .padding(top = HeaderUtils.topPadding * 2 / 3, bottom = 4.dp),
                             )
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesters[SIMILAR_ROW])
-                                .ifElse(firstRow == SIMILAR_ROW, upToButtons),
-                    )
+                            ExpandablePlayButtons(
+                                title = movie.title ?: "",
+                                resumePosition = resumePosition,
+                                watched = dto.userData?.played ?: false,
+                                favorite = dto.userData?.isFavorite ?: false,
+                                playOnClick = {
+                                    position = HEADER_ROW
+                                    playOnClick.invoke(it)
+                                },
+                                moreOnClick = moreOnClick,
+                                watchOnClick = watchOnClick,
+                                favoriteOnClick = favoriteOnClick,
+                                buttonOnFocusChanged = {
+                                    if (it.isFocused) {
+                                        position = HEADER_ROW
+                                        scope.launch(ExceptionHandler()) {
+                                            bringIntoViewRequester.bringIntoView()
+                                        }
+                                    }
+                                },
+                                trailers = state.trailers,
+                                trailerOnClick = {
+                                    position = TRAILER_ROW
+                                    trailerOnClick.invoke(it)
+                                },
+                                canDelete = canDelete,
+                                onConfirmDelete = onConfirmDelete,
+                                chooseVersionParams =
+                                    remember(state.chosenStreams, movie, onChooseVersion) {
+                                        ChooseVersionParams(
+                                            chosenStreams = state.chosenStreams,
+                                            mediaSources = movie.data.mediaSources.orEmpty(),
+                                            onChooseVersion = onChooseVersion,
+                                        )
+                                    },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 4.dp)
+                                        .focusRequester(focusRequesters[HEADER_ROW])
+                                        .then(headerFocus.chainGroup(focusRequesters[HEADER_ROW])),
+                            )
+                        }
+                    }
                 }
-            }
-            state.discovered.letNotEmpty { discovered ->
-                item(key = DISCOVER_ROW) {
-                    DiscoverRow(
-                        row =
-                            DiscoverRowData(
-                                ResStringProvider(R.string.discover),
-                                DataLoadingState.Success(discovered),
-                                type = DiscoverRequestType.UNKNOWN,
-                            ),
-                        onClickItem = { index: Int, item: DiscoverItem ->
-                            position = DISCOVER_ROW
-                            onClickDiscover.invoke(index, item)
-                        },
-                        onLongClickItem = { _, _ -> },
-                        onCardFocus = {},
-                        focusRequester = focusRequesters[DISCOVER_ROW],
-                    )
+                state.people.letNotEmpty { people ->
+                    // Keys keep the scroll position when rows arrive later and are inserted above (#71)
+                    item(key = PEOPLE_ROW) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                            PersonRow(
+                                people = people,
+                                onClick = {
+                                    position = PEOPLE_ROW
+                                    onClickPerson.invoke(it)
+                                },
+                                onLongClick = { index, person ->
+                                    position = PEOPLE_ROW
+                                    onLongClickPerson.invoke(index, person)
+                                },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequesters[PEOPLE_ROW])
+                                        .ifElse(firstRow == PEOPLE_ROW, upToButtons),
+                            )
+                        }
+                    }
+                }
+                state.chapters.letNotEmpty { chapters ->
+                    item(key = CHAPTER_ROW) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                            ChapterRow(
+                                chapters = chapters,
+                                onClick = {
+                                    position = CHAPTER_ROW
+                                    playOnClick.invoke(it.position)
+                                },
+                                onLongClick = {},
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequesters[CHAPTER_ROW])
+                                        .ifElse(firstRow == CHAPTER_ROW, upToButtons),
+                            )
+                        }
+                    }
+                }
+                state.extras.letNotEmpty { extras ->
+                    item(key = EXTRAS_ROW) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                            ExtrasRow(
+                                extras = extras,
+                                onClickItem = { index, item ->
+                                    position = EXTRAS_ROW
+                                    onClickExtra.invoke(index, item)
+                                },
+                                onLongClickItem = { _, _ -> },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequesters[EXTRAS_ROW])
+                                        .ifElse(firstRow == EXTRAS_ROW, upToButtons),
+                            )
+                        }
+                    }
+                }
+                state.similar.letNotEmpty { similar ->
+                    item(key = SIMILAR_ROW) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                            val imageHeight =
+                                remember(movie.type) {
+                                    if (movie.type == BaseItemKind.MOVIE) {
+                                        Cards.height2x3
+                                    } else {
+                                        Cards.heightEpisode
+                                    }
+                                }
+                            ItemRow(
+                                title = stringResource(R.string.more_like_this),
+                                items = similar,
+                                onClickItem = { index, item ->
+                                    position = SIMILAR_ROW
+                                    onClickItem.invoke(index, item)
+                                },
+                                onLongClickItem = { index, similar ->
+                                    position = SIMILAR_ROW
+                                    onLongClickSimilar.invoke(index, similar)
+                                },
+                                cardContent = { index, item, mod, onClick, onLongClick ->
+                                    SeasonCard(
+                                        item = item,
+                                        onClick = onClick,
+                                        onLongClick = onLongClick,
+                                        modifier = mod,
+                                        showImageOverlay = true,
+                                        imageHeight = imageHeight,
+                                        imageWidth = Dp.Unspecified,
+                                    )
+                                },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequesters[SIMILAR_ROW])
+                                        .ifElse(firstRow == SIMILAR_ROW, upToButtons),
+                            )
+                        }
+                    }
+                }
+                state.discovered.letNotEmpty { discovered ->
+                    item(key = DISCOVER_ROW) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                            DiscoverRow(
+                                row =
+                                    DiscoverRowData(
+                                        ResStringProvider(R.string.discover),
+                                        DataLoadingState.Success(discovered),
+                                        type = DiscoverRequestType.UNKNOWN,
+                                    ),
+                                onClickItem = { index: Int, item: DiscoverItem ->
+                                    position = DISCOVER_ROW
+                                    onClickDiscover.invoke(index, item)
+                                },
+                                onLongClickItem = { _, _ -> },
+                                onCardFocus = {},
+                                focusRequester = focusRequesters[DISCOVER_ROW],
+                            )
+                        }
+                    }
                 }
             }
         }
