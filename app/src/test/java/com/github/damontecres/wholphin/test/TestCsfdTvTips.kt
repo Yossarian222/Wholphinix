@@ -68,4 +68,11 @@ class TestCsfdTvTips {
 
         Assert.assertEquals(mapOf(2294 to 1, 9499 to 20), ranks)
     }
+
+    @Test
+    fun `Parse my ratings with half stars`() {
+        val ratings = CsfdTvTipsService.parseRatings(Json.parseToJsonElement("""{"2294":5,"9499":3.5,"7":0,"8":0.5,"x":3,"9":null}"""))
+
+        Assert.assertEquals(mapOf(2294 to 5f, 9499 to 3.5f, 7 to 0f, 8 to 0.5f), ratings)
+    }
 }

@@ -50,20 +50,20 @@ class CsfdRatingSenderTest {
             val results = mutableListOf<CsfdRatingResult>()
             val sender = sender(messages, results)
 
-            sender.rate(42, 2, previous = null)
+            sender.rate(42, 2f, previous = null)
             testScheduler.advanceTimeBy(200)
-            sender.rate(42, 3, previous = 2)
+            sender.rate(42, 3f, previous = 2f)
             testScheduler.advanceTimeBy(200)
-            sender.rate(42, 4, previous = 3)
+            sender.rate(42, 4f, previous = 3f)
             assertTrue(42 in sender.sending.value)
-            assertEquals(4, sender.pendingStars(42))
+            assertEquals(4f, sender.pendingStars(42))
             // TestScope.advanceUntilIdle() ignores backgroundScope, where the sender runs
             testScheduler.advanceTimeBy(10_000)
             testScheduler.runCurrent()
 
             coVerify(exactly = 1) { tvTips.rate(any(), any()) }
-            coVerify { tvTips.rate(42, 4) }
-            assertEquals(listOf(CsfdRatingResult(42, 4, null, null)), results)
+            coVerify { tvTips.rate(42, 4f) }
+            assertEquals(listOf(CsfdRatingResult(42, 4f, null, null)), results)
             assertEquals(1, messages.size)
             assertTrue(sender.sending.value.isEmpty())
             assertEquals(null, sender.pendingStars(42))
@@ -77,19 +77,19 @@ class CsfdRatingSenderTest {
             val results = mutableListOf<CsfdRatingResult>()
             val sender = sender(messages, results)
 
-            sender.rate(7, 1, previous = 5)
-            sender.rate(7, 0, previous = 1)
+            sender.rate(7, 1f, previous = 5f)
+            sender.rate(7, 0f, previous = 1f)
             // TestScope.advanceUntilIdle() ignores backgroundScope, where the sender runs
             testScheduler.advanceTimeBy(10_000)
             testScheduler.runCurrent()
 
             val message = "later: Prihlásenie na ČSFD nedávno zlyhalo"
-            assertEquals(listOf(CsfdRatingResult(7, 0, 5, message, queued = true)), results)
+            assertEquals(listOf(CsfdRatingResult(7, 0f, 5f, message, queued = true)), results)
             assertEquals(listOf(message), messages)
             assertTrue(sender.sending.value.isEmpty())
             // Survives a restart and is still shown on the detail page
-            assertEquals(mapOf(7 to QueuedCsfdRating(0, 1)), store.saved)
-            assertEquals(0, sender.pendingStars(7))
+            assertEquals(mapOf(7 to QueuedCsfdRating(0f, 1)), store.saved)
+            assertEquals(0f, sender.pendingStars(7))
         }
 
     @Test
@@ -101,15 +101,15 @@ class CsfdRatingSenderTest {
             val results = mutableListOf<CsfdRatingResult>()
             val sender = sender(messages, results)
 
-            sender.rate(7, 4, previous = null)
+            sender.rate(7, 4f, previous = null)
             testScheduler.advanceTimeBy(10_000)
             testScheduler.runCurrent()
             fail = false
             testScheduler.advanceTimeBy(CsfdRatingSender.RETRY_DELAY.inWholeMilliseconds + 10_000)
             testScheduler.runCurrent()
 
-            coVerify(exactly = 2) { tvTips.rate(7, 4) }
-            assertEquals(CsfdRatingResult(7, 4, null, null), results.last())
+            coVerify(exactly = 2) { tvTips.rate(7, 4f) }
+            assertEquals(CsfdRatingResult(7, 4f, null, null), results.last())
             assertEquals("OK", messages.last())
             assertEquals(emptyMap<Int, QueuedCsfdRating>(), store.saved)
             assertEquals(null, sender.pendingStars(7))
@@ -123,7 +123,7 @@ class CsfdRatingSenderTest {
             val results = mutableListOf<CsfdRatingResult>()
             val sender = sender(messages, results)
 
-            sender.rate(7, 4, previous = 2)
+            sender.rate(7, 4f, previous = 2f)
             testScheduler.advanceTimeBy(10_000)
             testScheduler.runCurrent()
             repeat(CsfdRatingSender.MAX_ATTEMPTS) {
@@ -131,7 +131,7 @@ class CsfdRatingSenderTest {
                 testScheduler.runCurrent()
             }
 
-            coVerify(exactly = CsfdRatingSender.MAX_ATTEMPTS) { tvTips.rate(7, 4) }
+            coVerify(exactly = CsfdRatingSender.MAX_ATTEMPTS) { tvTips.rate(7, 4f) }
             assertEquals("gave up: Nesprávne heslo", messages.last())
             assertEquals(false, results.last().queued)
             assertEquals(emptyMap<Int, QueuedCsfdRating>(), store.saved)
@@ -141,7 +141,7 @@ class CsfdRatingSenderTest {
     @Test
     fun `Ratings queued in the last run are sent after the start`() =
         runTest {
-            store.saved = mapOf(9 to QueuedCsfdRating(3, 1))
+            store.saved = mapOf(9 to QueuedCsfdRating(3f, 1))
             coEvery { tvTips.rate(any(), any()) } returns null
             val messages = mutableListOf<String>()
             val results = mutableListOf<CsfdRatingResult>()
@@ -150,7 +150,7 @@ class CsfdRatingSenderTest {
             testScheduler.advanceTimeBy(CsfdRatingSender.STARTUP_DELAY.inWholeMilliseconds + 1_000)
             testScheduler.runCurrent()
 
-            coVerify(exactly = 1) { tvTips.rate(9, 3) }
+            coVerify(exactly = 1) { tvTips.rate(9, 3f) }
             assertEquals(emptyMap<Int, QueuedCsfdRating>(), store.saved)
         }
 
@@ -166,9 +166,9 @@ class CsfdRatingSenderTest {
             val results = mutableListOf<CsfdRatingResult>()
             val sender = sender(messages, results)
 
-            sender.rate(1, 3, previous = null)
+            sender.rate(1, 3f, previous = null)
             testScheduler.advanceTimeBy(700)
-            sender.rate(2, 4, previous = null)
+            sender.rate(2, 4f, previous = null)
             // TestScope.advanceUntilIdle() ignores backgroundScope, where the sender runs
             testScheduler.advanceTimeBy(10_000)
             testScheduler.runCurrent()
@@ -178,4 +178,16 @@ class CsfdRatingSenderTest {
             assertEquals(listOf(1, 2), results.map { it.csfdId })
             assertEquals(2, messages.size)
         }
+
+    @Test
+    fun `Half stars survive a restart and the old queue still loads`() {
+        val queue = mapOf(7 to QueuedCsfdRating(3.5f, 1), 8 to QueuedCsfdRating(4f, 2), 9 to QueuedCsfdRating(0f, 1))
+
+        assertEquals("7:3.5:1,8:4:2,9:0:1", formatRatingQueue(queue))
+        assertEquals(queue, parseRatingQueue(formatRatingQueue(queue)))
+        // Saved by an app without half stars
+        assertEquals(mapOf(7 to QueuedCsfdRating(4f, 1)), parseRatingQueue("7:4:1"))
+        assertEquals(emptyMap<Int, QueuedCsfdRating>(), parseRatingQueue(""))
+        assertEquals(emptyMap<Int, QueuedCsfdRating>(), parseRatingQueue("7:x:1,8:4"))
+    }
 }

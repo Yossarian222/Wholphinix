@@ -29,14 +29,14 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Outcome of sending "Moje hodnotenie" to ČSFD.
  *
- * @param stars what was sent
+ * @param stars what was sent, by half stars (0 = "odpad", .5-5)
  * @param revertTo on failure, the rating shown before the user started changing it (null = unrated)
  * @param error null on success, otherwise the message shown to the user
  */
 data class CsfdRatingResult(
     val csfdId: Int,
-    val stars: Int,
-    val revertTo: Int?,
+    val stars: Float,
+    val revertTo: Float?,
     val error: String?,
     /** Failed, but kept in the queue and sent again later, so the stars stay */
     val queued: Boolean = false,
@@ -44,9 +44,28 @@ data class CsfdRatingResult(
 
 /** A rating that failed to send and waits for another attempt; [attempts] failed so far */
 data class QueuedCsfdRating(
-    val stars: Int,
+    val stars: Float,
     val attempts: Int,
 )
+
+/** "4" for whole stars (the only form an older plugin or app understands), otherwise "3.5" */
+internal fun Float.toCsfdStars(): String = if (this % 1f == 0f) toInt().toString() else toString()
+
+/** "csfdId:stars:attempts,…"; ratings queued before the half stars have whole stars */
+internal fun parseRatingQueue(text: String): Map<Int, QueuedCsfdRating> =
+    text
+        .split(',')
+        .mapNotNull { entry ->
+            val parts = entry.split(':')
+            if (parts.size != 3) return@mapNotNull null
+            val csfdId = parts[0].toIntOrNull() ?: return@mapNotNull null
+            val stars = parts[1].toFloatOrNull() ?: return@mapNotNull null
+            val attempts = parts[2].toIntOrNull() ?: return@mapNotNull null
+            csfdId to QueuedCsfdRating(stars, attempts)
+        }.toMap()
+
+internal fun formatRatingQueue(queue: Map<Int, QueuedCsfdRating>): String =
+    queue.entries.joinToString(",") { (id, q) -> "$id:${q.stars.toCsfdStars()}:${q.attempts}" }
 
 /** Keeps the ratings waiting for another attempt across app restarts */
 interface CsfdRatingQueueStore {
@@ -60,20 +79,12 @@ private class SharedPrefsCsfdRatingQueueStore(
 ) : CsfdRatingQueueStore {
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
-    override fun load(): Map<Int, QueuedCsfdRating> =
-        prefs
-            .getString(KEY, null)
-            .orEmpty()
-            .split(',')
-            .mapNotNull { entry ->
-                val parts = entry.split(':').mapNotNull { it.toIntOrNull() }
-                if (parts.size == 3) parts[0] to QueuedCsfdRating(parts[1], parts[2]) else null
-            }.toMap()
+    override fun load(): Map<Int, QueuedCsfdRating> = parseRatingQueue(prefs.getString(KEY, null).orEmpty())
 
     override fun save(queue: Map<Int, QueuedCsfdRating>) {
         prefs
             .edit()
-            .putString(KEY, queue.entries.joinToString(",") { (id, q) -> "$id:${q.stars}:${q.attempts}" })
+            .putString(KEY, formatRatingQueue(queue))
             .apply()
     }
 
@@ -128,9 +139,9 @@ class CsfdRatingSender
 
         // All guarded by lock
         private val debounceJobs = mutableMapOf<Int, Job>()
-        private val latestStars = mutableMapOf<Int, Int>()
+        private val latestStars = mutableMapOf<Int, Float>()
         private val generations = mutableMapOf<Int, Int>()
-        private val revertTo = mutableMapOf<Int, Int?>()
+        private val revertTo = mutableMapOf<Int, Float?>()
 
         private val sendMutex = Mutex()
         private var lastSentAtNanos: Long? = null
@@ -143,7 +154,7 @@ class CsfdRatingSender
         }
 
         /** The choice waiting to be sent for [csfdId], if any, so a reopened page shows it instead of the old rating */
-        fun pendingStars(csfdId: Int): Int? = synchronized(lock) { latestStars[csfdId] ?: queue()[csfdId]?.stars }
+        fun pendingStars(csfdId: Int): Float? = synchronized(lock) { latestStars[csfdId] ?: queue()[csfdId]?.stars }
 
         private fun queue(): Map<Int, QueuedCsfdRating> =
             synchronized(lock) {
@@ -167,7 +178,7 @@ class CsfdRatingSender
          */
         fun queueFailed(
             csfdId: Int,
-            stars: Int,
+            stars: Float,
             error: String,
         ): String {
             val attempts = (queue()[csfdId]?.takeIf { it.stars == stars }?.attempts ?: 0) + 1
@@ -229,7 +240,7 @@ class CsfdRatingSender
 
         private suspend fun sendNow(
             csfdId: Int,
-            stars: Int,
+            stars: Float,
         ): String? =
             sendMutex.withLock {
                 lastSentAtNanos?.let {
@@ -245,12 +256,12 @@ class CsfdRatingSender
             }
 
         /**
-         * Rate [csfdId] with [stars] (0 = "odpad"); [previous] is the rating shown before this change
+         * Rate [csfdId] with [stars] (0 = "odpad", .5-5 by half stars); [previous] is the rating shown before this change
          */
         fun rate(
             csfdId: Int,
-            stars: Int,
-            previous: Int?,
+            stars: Float,
+            previous: Float?,
         ) {
             synchronized(lock) {
                 debounceJobs.remove(csfdId)?.cancel()
@@ -280,7 +291,7 @@ class CsfdRatingSender
 
         private suspend fun send(
             csfdId: Int,
-            stars: Int,
+            stars: Float,
             generation: Int,
         ) {
             val error = sendNow(csfdId, stars)

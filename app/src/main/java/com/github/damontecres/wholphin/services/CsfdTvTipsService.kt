@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -125,13 +126,13 @@ class CsfdTvTipsService
 
             /** Updated by [rate] while it may be read */
             @Volatile
-            var myRatings: ConcurrentHashMap<Int, Int>? = null
+            var myRatings: ConcurrentHashMap<Int, Float>? = null
 
             /**
              * Ratings sent from this app, they win over [myRatings]: the plugin may not have re-read the profile yet,
              * or could not read it at all (then [myRatings] stays unknown)
              */
-            val sentRatings = ConcurrentHashMap<Int, Int>()
+            val sentRatings = ConcurrentHashMap<Int, Float>()
 
             val trivia = ConcurrentHashMap<Int, List<String>>()
 
@@ -450,29 +451,29 @@ class CsfdTvTipsService
         }
 
         /**
-         * My ČSFD ratings (ČSFD id → 0-5 stars, 0 = "odpad") read by the plugin from the profile set in its settings
+         * My ČSFD ratings (ČSFD id → 0-5 stars by halves, 0 = "odpad") read by the plugin from the profile set in its settings
          */
-        suspend fun getMyRatings(): Map<Int, Int> {
+        suspend fun getMyRatings(): Map<Int, Float> {
             val caches = caches()
             val ratings =
-                caches.myRatings ?: ConcurrentHashMap(get("Csfd/MyRatings", slowClient)?.let(::parseRanks).orEmpty()).also {
+                caches.myRatings ?: ConcurrentHashMap(get("Csfd/MyRatings", slowClient)?.let(::parseRatings).orEmpty()).also {
                     if (it.isNotEmpty()) caches.myRatings = it
                 }
             val sent = caches.sentRatings
             return if (sent.isEmpty()) ratings else ratings + sent
         }
 
-        private val _ratingChanges = MutableSharedFlow<Pair<Int, Int>>(extraBufferCapacity = 16)
+        private val _ratingChanges = MutableSharedFlow<Pair<Int, Float>>(extraBufferCapacity = 16)
 
         /** ČSFD id → stars of each rating successfully sent by [rate], so pages showing it can update */
-        val ratingChanges: SharedFlow<Pair<Int, Int>> = _ratingChanges
+        val ratingChanges: SharedFlow<Pair<Int, Float>> = _ratingChanges
 
         /**
-         * Rate on ČSFD through the plugin's account. Returns null on success, otherwise an error message.
+         * Rate on ČSFD through the plugin's account, [stars] by halves (0 = "odpad"). Returns null on success, otherwise an error message.
          */
         suspend fun rate(
             csfdId: Int,
-            stars: Int,
+            stars: Float,
         ): String? =
             withContext(Dispatchers.IO) {
                 val baseUrl = api.baseUrl?.trimEnd('/') ?: return@withContext "No server"
@@ -481,7 +482,7 @@ class CsfdTvTipsService
                     val request =
                         Request
                             .Builder()
-                            .url("$baseUrl/Csfd/MyRatings/$csfdId?stars=$stars")
+                            .url("$baseUrl/Csfd/MyRatings/$csfdId?stars=${stars.toCsfdStars()}")
                             .post(ByteArray(0).toRequestBody())
                             .build()
                     slowClient.newCall(request).execute().use { response ->
@@ -492,7 +493,10 @@ class CsfdTvTipsService
                             _ratingChanges.tryEmit(csfdId to stars)
                             null
                         } else {
-                            obj?.string("Message") ?: "HTTP ${response.code}"
+                            obj?.string("Message")
+                                // A plugin without half stars refuses the number itself, with no message
+                                ?: HALF_STARS_UNSUPPORTED.takeIf { response.code == 400 && stars % 1f != 0f }
+                                ?: "HTTP ${response.code}"
                         }
                     }
                 } catch (ex: Exception) {
@@ -619,6 +623,19 @@ class CsfdTvTipsService
                                 ((rank as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null)
                         }
                     }.toMap()
+
+            /** ČSFD id → my stars, whole or by halves (3.5) */
+            fun parseRatings(json: JsonElement): Map<Int, Float> =
+                (json as? JsonObject)
+                    .orEmpty()
+                    .mapNotNull { (id, stars) ->
+                        val csfdId = id.toIntOrNull() ?: return@mapNotNull null
+                        val value = (stars as? JsonPrimitive)?.floatOrNull ?: return@mapNotNull null
+                        csfdId to value
+                    }.toMap()
+
+            /** In the language of the plugin's own messages */
+            private const val HALF_STARS_UNSUPPORTED = "Polovičné hviezdičky potrebujú novší plugin ČSFD na serveri"
 
             /** The server may emit PascalCase or camelCase */
             private fun JsonObject.field(name: String) = this[name] ?: this[name.replaceFirstChar { it.lowercase() }]

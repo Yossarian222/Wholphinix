@@ -34,7 +34,7 @@ class EpisodeRatingTargetTest {
     @Test
     fun `Already rated season asks nothing`() {
         val pending =
-            episodeRatingTarget(lastOfSeason = true, season = season, series = series, myRatings = mapOf(1002 to 4))
+            episodeRatingTarget(lastOfSeason = true, season = season, series = series, myRatings = mapOf(1002 to 4f))
 
         Assert.assertNull(pending)
     }
@@ -42,7 +42,7 @@ class EpisodeRatingTargetTest {
     @Test
     fun `Rated series does not stop asking about an unrated season`() {
         val pending =
-            episodeRatingTarget(lastOfSeason = true, season = season, series = series, myRatings = mapOf(1000 to 3))
+            episodeRatingTarget(lastOfSeason = true, season = season, series = series, myRatings = mapOf(1000 to 3f))
 
         Assert.assertEquals(season.itemId, pending?.itemId)
     }
@@ -54,7 +54,7 @@ class EpisodeRatingTargetTest {
                 lastOfSeason = true,
                 season = seasonWithoutId,
                 series = series,
-                myRatings = mapOf(1000 to 0),
+                myRatings = mapOf(1000 to 0f),
             )
 
         Assert.assertNull(pending)

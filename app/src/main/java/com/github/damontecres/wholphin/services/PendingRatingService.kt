@@ -225,7 +225,7 @@ internal data class RatingCandidate(
  * mean the plugin could not read the ČSFD profile (or has none set), and then rating still works through the plugin's
  * account or fails with a message.
  */
-internal fun Map<Int, Int>.isRated(pending: PendingRating): Boolean {
+internal fun Map<Int, Float>.isRated(pending: PendingRating): Boolean {
     val rated = containsKey(pending.csfdId)
     if (rated) {
         Timber.i("ČSFD %s (%s) already rated", pending.csfdId, pending.itemId)
@@ -244,7 +244,7 @@ internal fun episodeRatingTarget(
     lastOfSeason: Boolean,
     season: RatingCandidate?,
     series: RatingCandidate?,
-    myRatings: Map<Int, Int>,
+    myRatings: Map<Int, Float>,
 ): PendingRating? {
     if (!lastOfSeason) return null
     val target = listOfNotNull(season, series).firstOrNull { it.csfdId != null } ?: return null

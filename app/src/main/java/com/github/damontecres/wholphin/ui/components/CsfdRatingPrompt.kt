@@ -1,12 +1,12 @@
 package com.github.damontecres.wholphin.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +37,7 @@ import com.github.damontecres.wholphin.services.CsfdRatingSender
 import com.github.damontecres.wholphin.services.CsfdTvTipsService
 import com.github.damontecres.wholphin.services.PendingRating
 import com.github.damontecres.wholphin.services.PendingRatingService
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
+import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -60,16 +62,16 @@ class CsfdRatingPromptViewModel
         val sending: StateFlow<Boolean> = _sending
 
         /** The stars chosen in the prompt (0 = "odpad"), kept while sending */
-        private val _chosen = MutableStateFlow<Int?>(null)
-        val chosen: StateFlow<Int?> = _chosen
+        private val _chosen = MutableStateFlow<Float?>(null)
+        val chosen: StateFlow<Float?> = _chosen
 
         /** Result of the last rating, shown once by the UI: null = nothing, "" = success, else an error message */
         val result = MutableStateFlow<String?>(null)
 
-        /** Sends [stars] (0 = "odpad") to ČSFD; the prompt closes, a failed rating is queued and sent again later */
+        /** Sends [stars] (0 = "odpad", .5-5 by half stars) to ČSFD; the prompt closes, a failed rating is queued and sent again later */
         fun rate(
             pending: PendingRating,
-            stars: Int,
+            stars: Float,
         ) {
             if (_sending.value) {
                 Timber.i("ČSFD rating prompt: %s stars ignored, still sending", stars)
@@ -139,8 +141,6 @@ fun CsfdRatingPrompt(
     val sending by viewModel.sending.collectAsState()
     val chosen by viewModel.chosen.collectAsState()
     BasicDialog(onDismissRequest = viewModel::dismiss) {
-        val starsFocus = remember { FocusRequester() }
-        LaunchedEffect(current.itemId) { starsFocus.tryRequestFocus() }
         // "odpad!" asks "Naozaj odpad?" first, a second press sends it
         var confirmTrash by remember(current.itemId) { mutableStateOf(false) }
         val title =
@@ -160,26 +160,16 @@ fun CsfdRatingPrompt(
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
-            StarRating(
-                rating100 = (chosen ?: 0) * 20,
-                onRatingChange = { rating100 ->
-                    val stars = rating100 / 20
+            CsfdPromptStars(
+                itemId = current.itemId,
+                chosen = chosen,
+                onClick = {
                     // While sending the stars stay focused and lit, another press does nothing
-                    if (stars > 0 && !sending) {
+                    if (!sending) {
                         confirmTrash = false
-                        viewModel.rate(current, stars)
+                        viewModel.rate(current, it)
                     }
                 },
-                precision = StarRatingPrecision.FULL,
-                enabled = true,
-                playSoundOnFocus = true,
-                allowZero = false,
-                wrapAround = false,
-                modifier =
-                    Modifier
-                        .height(ratingBarHeight * 1.5f)
-                        .width(ratingBarHeight * 9)
-                        .focusRequester(starsFocus),
             )
             Text(
                 text = if (sending) stringResource(R.string.csfd_rating_prompt_sending) else "",
@@ -197,7 +187,7 @@ fun CsfdRatingPrompt(
                         if (!sending) {
                             if (confirmTrash) {
                                 confirmTrash = false
-                                viewModel.rate(current, 0)
+                                viewModel.rate(current, 0f)
                             } else {
                                 confirmTrash = true
                             }
@@ -231,5 +221,50 @@ fun CsfdRatingPrompt(
                 )
             }
         }
+    }
+}
+
+/** The big stars of the prompt, focused when it opens for [itemId]; without a rating the cursor starts in the middle */
+@Composable
+internal fun CsfdPromptStars(
+    itemId: UUID,
+    chosen: Float?,
+    onClick: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequesters = remember { List(10) { FocusRequester() } }
+    val requestFocus = {
+        focusRequesters[halfSteps(chosen ?: DEFAULT_CSFD_STARS).coerceAtLeast(1) - 1].tryRequestFocus()
+    }
+    // Asks for the exact half: the opened dialog may already have focused its first one, then onEnter is not called
+    LaunchedEffect(itemId) { requestFocus.invoke() }
+    // The choice under the cursor is previewed before it is chosen
+    var focusedStars by remember { mutableStateOf<Float?>(null) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .background(AppColors.TransparentBlack75, RoundedCornerShape(percent = 50))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .focusProperties {
+                    onEnter = { requestFocus.invoke() }
+                }.focusGroup(),
+    ) {
+        CsfdStars(
+            shown = focusedStars ?: chosen,
+            focusedStars = focusedStars,
+            focusRequesters = focusRequesters,
+            onFocused = { stars, focused ->
+                if (focused) {
+                    focusedStars = stars
+                } else if (focusedStars == stars) {
+                    focusedStars = null
+                }
+            },
+            onClick = onClick,
+            cellSize = 48.dp,
+            starSize = 40.dp,
+        )
     }
 }

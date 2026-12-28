@@ -226,6 +226,12 @@ configure<ApplicationExtension> {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Robolectric downloads its Android jars itself; Maven Central often refuses the CI runners (HTTP 429),
+                // this is its official mirror at Google
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
                 // Full failure messages in the CI log
                 it.testLogging {
                     events("failed")
