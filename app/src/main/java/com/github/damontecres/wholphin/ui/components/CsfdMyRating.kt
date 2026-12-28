@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -67,7 +64,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * My ČSFD rating of one title: null = not rated yet, 0 = "odpad", 1-5 stars.
+ * My ČSFD rating of one title: null = not rated yet, 0 = "odpad", .5-5 stars.
  *
  * Sending is done by [CsfdRatingSender] in the application scope, so it finishes (and confirms with a toast) even
  * when the page is left; this only mirrors its state.
@@ -79,8 +76,8 @@ class CsfdMyRatingViewModel
         private val csfdTvTipsService: CsfdTvTipsService,
         private val ratingSender: CsfdRatingSender,
     ) : ViewModel() {
-        private val _stars = MutableStateFlow<Int?>(null)
-        val stars: StateFlow<Int?> = _stars
+        private val _stars = MutableStateFlow<Float?>(null)
+        val stars: StateFlow<Float?> = _stars
 
         private val csfdId = MutableStateFlow<Int?>(null)
 
@@ -126,7 +123,7 @@ class CsfdMyRatingViewModel
          */
         fun rate(
             csfdId: Int,
-            stars: Int,
+            stars: Float,
         ) {
             val previous = _stars.value
             _stars.update { stars }
@@ -146,11 +143,10 @@ val BaseItem.csfdId: Int?
 // Same height as the stream labels (1080p, H264…) under it
 private val pillHeight = 24.dp
 private val choiceSize = 20.dp
-private val EmptyChoiceColor = Color(0xFF6B6B6B)
 
 /**
  * "Moje hodnotenie": my ČSFD rating of [item] as a compact pill [👎][★★★★★] (ČSFD style, no text), editable with the
- * remote and synced to ČSFD. The thumb is "odpad" (0 stars), left of the first star. Unrated = everything grey.
+ * remote by half stars and synced to ČSFD. The thumb is "odpad" (0 stars), left of the first star. Unrated = all grey.
  */
 @Composable
 fun CsfdMyRating(
@@ -176,10 +172,10 @@ fun CsfdMyRating(
         } else {
             1f
         }
-    // 0 = thumb ("odpad"), 1-5 = stars
-    val focusRequesters = remember { List(6) { FocusRequester() } }
+    // 0 = thumb ("odpad"), 1-10 = half stars
+    val focusRequesters = remember { List(11) { FocusRequester() } }
     // The choice under the cursor is previewed before it is chosen
-    var focusedChoice by remember { mutableStateOf<Int?>(null) }
+    var focusedChoice by remember { mutableStateOf<Float?>(null) }
     val shown = focusedChoice ?: stars
     val description = stringResource(R.string.csfd_my_rating)
     Row(
@@ -194,8 +190,8 @@ fun CsfdMyRating(
                 .semantics { contentDescription = description }
                 .focusProperties {
                     onEnter = {
-                        // Start on the current rating; unrated = default (nearest) choice
-                        stars?.let { focusRequesters[it.coerceIn(0, 5)].tryRequestFocus() }
+                        // Start on the current rating
+                        focusRequesters[halfSteps(stars ?: DEFAULT_CSFD_STARS)].tryRequestFocus()
                     }
                 }.focusGroup(),
     ) {
@@ -203,45 +199,40 @@ fun CsfdMyRating(
             focusRequester = focusRequesters[0],
             onFocusChanged = {
                 if (it) {
-                    focusedChoice = 0
-                } else if (focusedChoice == 0) {
+                    focusedChoice = 0f
+                } else if (focusedChoice == 0f) {
                     focusedChoice = null
                 }
             },
-            onClick = { if (stars != 0) viewModel.rate(csfdId, 0) },
+            onClick = { if (stars != 0f) viewModel.rate(csfdId, 0f) },
         ) {
             Text(
                 text = stringResource(R.string.fa_thumbs_down),
                 fontFamily = FontAwesome,
                 fontSize = 13.sp,
-                color = if (shown == 0) CsfdRed else EmptyChoiceColor,
+                color = if (shown == 0f) CsfdRed else EmptyCsfdStarColor,
             )
         }
-        for (i in 1..5) {
-            RatingChoice(
-                focusRequester = focusRequesters[i],
-                onFocusChanged = {
-                    if (it) {
-                        focusedChoice = i
-                    } else if (focusedChoice == i) {
-                        focusedChoice = null
-                    }
-                },
-                onClick = { if (stars != i) viewModel.rate(csfdId, i) },
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    contentDescription = null,
-                    tint = if (shown != null && shown >= i) CsfdRed else EmptyChoiceColor,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        CsfdStars(
+            shown = shown,
+            focusedStars = focusedChoice,
+            focusRequesters = focusRequesters.drop(1),
+            onFocused = { choice, focused ->
+                if (focused) {
+                    focusedChoice = choice
+                } else if (focusedChoice == choice) {
+                    focusedChoice = null
+                }
+            },
+            onClick = { if (stars != it) viewModel.rate(csfdId, it) },
+            cellSize = choiceSize,
+            starSize = 16.dp,
+        )
     }
 }
 
 /**
- * One focusable choice in [CsfdMyRating] (the thumb or a star), highlighted by a light circle while focused
+ * The thumb in [CsfdMyRating], highlighted by a light circle while focused
  */
 @Composable
 private fun RatingChoice(
